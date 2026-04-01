@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<title>Digital Shadow — Neural Twin</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Courier New',Courier,monospace;-webkit-font-smoothing:antialiased}
+
+/* VIDEO — taille réelle hors écran pour MediaPipe GPU */
+#video{position:fixed;width:640px;height:360px;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;z-index:-1}
+
+/* CANVAS THREE.JS */
+#c3d{position:fixed;inset:0;z-index:1}
+
+/* ── INTRO ─────────────────────────────── */
+#intro{
+position:fixed;inset:0;z-index:100;
+display:flex;flex-direction:column;align-items:center;justify-content:center;
+background:radial-gradient(ellipse at 50% 40%, #001a1a 0%, #000 70%);
+transition:opacity 1.2s cubic-bezier(.4,0,.2,1);
+}
+#intro.out{opacity:0;pointer-events:none}
+
+.scan-line{
+position:absolute;top:0;left:0;right:0;height:2px;
+background:linear-gradient(90deg,transparent,rgba(0,255,210,.6),transparent);
+animation:scan 3s ease-in-out infinite;
+}
+@keyframes scan{0%{top:0;opacity:0}10%{opacity:1}90%{opacity:.8}100%{top:100%;opacity:0}}
+
+.corner{position:absolute;width:28px;height:28px;border-color:rgba(0,242,195,.4);border-style:solid;}
+.c-tl{top:20px;left:20px;border-width:1.5px 0 0 1.5px}
+.c-tr{top:20px;right:20px;border-width:1.5px 1.5px 0 0}
+.c-bl{bottom:20px;left:20px;border-width:0 0 1.5px 1.5px}
+.c-br{bottom:20px;right:20px;border-width:0 1.5px 1.5px 0}
+
+.ring-wrap{position:relative;width:160px;height:160px;margin-bottom:50px}
+.ring-wrap svg{position:absolute;inset:0;width:100%;height:100%}
+.ring1{animation:rot1 12s linear infinite}
+.ring2{animation:rot1 8s linear infinite reverse}
+@keyframes rot1{to{transform:rotate(360deg)}}
+.glow-core{position:absolute;inset:35px;border-radius:50%;background:radial-gradient(circle,rgba(0,242,195,.22) 0%,transparent 70%);animation:breathe 3s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(.85);opacity:.5}50%{transform:scale(1.18);opacity:1}}
+
+.tag-line{font-size:9px;letter-spacing:.6em;color:rgba(0,242,195,.4);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(26px,7vw,56px);font-weight:100;letter-spacing:.12em;color:#fff;margin-bottom:8px;
+text-shadow:0 0 60px rgba(0,242,195,.8),0 0 120px rgba(0,180,255,.3)}
+.sub{font-size:9px;letter-spacing:.55em;color:rgba(0,242,195,.28);text-transform:uppercase;margin-bottom:64px}
+
+#btn{
+position:relative;overflow:hidden;
+padding:19px 56px;
+background:transparent;
+border:1px solid rgba(0,242,195,.45);
+color:rgba(0,242,195,.9);
+font-family:inherit;font-size:10px;letter-spacing:.45em;text-transform:uppercase;
+cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent;
+transition:border-color .3s,color .3s,box-shadow .3s;
+}
+#btn::before{content:’’;position:absolute;inset:0;background:rgba(0,242,195,.08);transform:translateX(-102%);transition:transform .35s ease}
+#btn:hover::before,#btn:active::before{transform:translateX(0)}
+#btn:hover,#btn:active{border-color:rgba(0,242,195,.9);color:#fff;box-shadow:0 0 35px rgba(0,242,195,.22)}
+#btn:disabled{opacity:.4;cursor:not-allowed}
+
+/* ── LOADING ─────────────────────────────── */
+#loading{
+position:fixed;inset:0;z-index:90;
+display:none;flex-direction:column;align-items:center;justify-content:center;
+gap:16px;background:#000;
+}
+#loading.on{display:flex}
+.track{width:240px;height:1px;background:rgba(0,242,195,.12);overflow:hidden}
+#pbar{height:100%;width:0%;background:rgba(0,242,195,.9);box-shadow:0 0 10px rgba(0,242,195,.8);transition:width .3s ease}
+#plbl{font-size:9px;letter-spacing:.42em;color:rgba(0,242,195,.45);text-transform:uppercase;text-align:center;max-width:300px}
+.loading-dots::after{content:’’;animation:dots 1.5s steps(4,end) infinite}
+@keyframes dots{0%{content:’’}25%{content:’.’}50%{content:’..’}75%{content:’…’}100%{content:’’}}
+
+/* ── ERROR ─────────────────────────────── */
+#err-overlay{
+position:fixed;inset:0;z-index:200;
+display:none;align-items:center;justify-content:center;
+background:rgba(0,0,0,.85);backdrop-filter:blur(8px);
+}
+#err-overlay.on{display:flex}
+#err-box{border:1px solid rgba(255,80,80,.5);background:rgba(0,0,0,.95);padding:32px 44px;max-width:420px;text-align:center}
+#err-txt{font-size:11px;letter-spacing:.2em;color:rgba(255,80,80,.9);text-transform:uppercase;line-height:1.9;margin-bottom:24px}
+#err-box button{padding:12px 32px;background:transparent;border:1px solid rgba(255,80,80,.4);color:rgba(255,80,80,.75);font-family:inherit;font-size:9px;letter-spacing:.3em;text-transform:uppercase;cursor:pointer;transition:all .3s}
+#err-box button:hover{border-color:rgba(255,80,80,.9);color:#fff}
+
+/* ── HUD (mode Artemis) ─────────────────── */
+#hud{
+position:fixed;top:16px;right:16px;z-index:50;
+font-size:9px;letter-spacing:.3em;color:rgba(0,242,195,.38);
+text-transform:uppercase;line-height:2;text-align:right;
+pointer-events:none;
+}
+#hud.active{color:rgba(0,242,195,.55)}
+.hud-val{color:rgba(0,242,195,.8);font-variant-numeric:tabular-nums}
+
+/* Bouton Artemis */
+#mode-btn{
+position:fixed;bottom:18px;right:18px;z-index:50;
+width:36px;height:36px;border-radius:50%;
+background:rgba(0,0,0,.6);border:1px solid rgba(0,242,195,.3);
+color:rgba(0,242,195,.5);font-size:14px;cursor:pointer;
+display:flex;align-items:center;justify-content:center;
+transition:all .3s;
+}
+#mode-btn:hover{border-color:rgba(0,242,195,.8);color:rgba(0,242,195,.9)}
+
+/* Snap feedback */
+#snap-flash{position:fixed;inset:0;z-index:60;background:rgba(0,255,210,.04);pointer-events:none;opacity:0;transition:opacity .05s}
+#snap-flash.pop{opacity:1}
+</style>
+
+</head>
+<body>
+
+<!-- Vidéo cachée (source MediaPipe) -->
+
+<video id="video" autoplay playsinline muted></video>
+
+<!-- Canvas Three.js -->
+
+<div id="c3d"></div>
+
+<!-- Loading -->
+
+<div id="loading">
+  <div class="track"><div id="pbar"></div></div>
+  <div id="plbl" class="loading-dots">Initialisation</div>
+</div>
+
+<!-- Erreur -->
+
+<div id="err-overlay">
+  <div id="err-box">
+    <p id="err-txt">Erreur</p>
+    <button onclick="location.reload()">Réessayer</button>
+  </div>
+</div>
+
+<!-- HUD Artemis -->
+
+<div id="hud">
+  <div>FPS <span class="hud-val" id="h-fps">--</span></div>
+  <div>PARTICULES <span class="hud-val" id="h-pts">--</span></div>
+  <div>LANDMARKS <span class="hud-val" id="h-lm">--</span></div>
+  <div>VITESSE <span class="hud-val" id="h-spd">--</span></div>
+</div>
+<button id="mode-btn" title="Mode Artemis">◎</button>
+<div id="snap-flash"></div>
+
+<!-- INTRO -->
+
+<div id="intro">
+  <div class="scan-line"></div>
+  <div class="corner c-tl"></div>
+  <div class="corner c-tr"></div>
+  <div class="corner c-bl"></div>
+  <div class="corner c-br"></div>
+
+  <div class="ring-wrap">
+    <!-- Anneau externe rotatif -->
+    <svg class="ring1" viewBox="0 0 100 100" fill="none">
+      <circle cx="50" cy="50" r="46" stroke="rgba(0,242,195,.06)" stroke-width=".4"/>
+      <circle cx="50" cy="50" r="46" stroke="rgba(0,242,195,.55)" stroke-width=".8" stroke-dasharray="7 5"/>
+      <line x1="50" y1="3" x2="50" y2="12" stroke="rgba(0,242,195,.85)" stroke-width="1.5"/>
+      <line x1="50" y1="88" x2="50" y2="97" stroke="rgba(0,242,195,.85)" stroke-width="1.5"/>
+      <line x1="3" y1="50" x2="12" y2="50" stroke="rgba(0,242,195,.85)" stroke-width="1.5"/>
+      <line x1="88" y1="50" x2="97" y2="50" stroke="rgba(0,242,195,.85)" stroke-width="1.5"/>
+    </svg>
+    <!-- Anneau interne contra-rotatif -->
+    <svg class="ring2" viewBox="0 0 100 100" fill="none">
+      <circle cx="50" cy="50" r="34" stroke="rgba(0,180,255,.28)" stroke-width=".6" stroke-dasharray="3 7"/>
+      <circle cx="50" cy="50" r="22" stroke="rgba(0,242,195,.12)" stroke-width=".4" stroke-dasharray="2 4"/>
+    </svg>
+    <div class="glow-core"></div>
+  </div>
+
+  <p class="tag-line">Neural Twin — v∞</p>
+  <h1>DIGITAL SHADOW</h1>
+  <p class="sub">Biomechanical Reconstruction System</p>
+  <button id="btn">Activer la Caméra</button>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     IMPORTMAP — résolution des modules ESM via CDN
+     jsDelivr sert Three.js r168 et MediaPipe 0.10.14
+     ════════════════════════════════════════════════════ -->
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+// ════════════════════════════════════════════════════════════════════════════
+// DIGITAL SHADOW — index.html autonome
+// Tout le code source intégré. Aucun build, aucun serveur requis (localhost ou https).
+// ════════════════════════════════════════════════════════════════════════════
+
+import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass }     from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { ShaderPass }     from 'three/addons/postprocessing/ShaderPass.js'
+
+// ── DOM ──────────────────────────────────────────────────────────────────────
+const $video   = document.getElementById('video')
+const $c3d     = document.getElementById('c3d')
+const $intro   = document.getElementById('intro')
+const $loading = document.getElementById('loading')
+const $pbar    = document.getElementById('pbar')
+const $plbl    = document.getElementById('plbl')
+const $errOv   = document.getElementById('err-overlay')
+const $errTxt  = document.getElementById('err-txt')
+const $btn     = document.getElementById('btn')
+const $hud     = document.getElementById('hud')
+const $hFps    = document.getElementById('h-fps')
+const $hPts    = document.getElementById('h-pts')
+const $hLm     = document.getElementById('h-lm')
+const $hSpd    = document.getElementById('h-spd')
+const $modeBtn = document.getElementById('mode-btn')
+const $snapFx  = document.getElementById('snap-flash')
+
+let hudActive = false
+$modeBtn.addEventListener('click', () => {
+  hudActive = !hudActive
+  $hud.classList.toggle('active', hudActive)
+})
+
+function prog(pct, msg) { $pbar.style.width=pct+'%'; $plbl.textContent=msg }
+function die(msg)  { console.error('[DSO]',msg); $loading.classList.remove('on'); $errTxt.textContent=msg; $errOv.classList.add('on') }
+
+// ── GLOBALS ───────────────────────────────────────────────────────────────────
+let renderer, scene, camera, composer, bloomPass, finalPass
+let particles, skeleton, tracker, snapDet, snapFx2
+let running=false, rafId=null, t0=0, prevSpd=0, bloomBurst=0, snapTimer=0
+let fpsCount=0, fpsLast=0, fps=0
+
+// ══════════════════════════════════════════════════════════════════════════════
+// BOUTON PRINCIPAL
+// ══════════════════════════════════════════════════════════════════════════════
+$btn.addEventListener('click', async () => {
+  $btn.disabled = true
+
+  try {
+    // 1. CAMÉRA
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video:{ facingMode:{ideal:'user'}, width:{ideal:1280}, height:{ideal:720} },
+        audio:false
+      })
+    } catch(e) {
+      throw new Error(
+        e.name==='NotAllowedError' ? 'Caméra refusée — autorisez l\'accès dans les réglages' :
+        e.name==='NotFoundError'  ? 'Aucune caméra trouvée sur cet appareil' :
+        'Erreur caméra : '+e.message
+      )
+    }
+
+    $video.srcObject = stream
+    try { await $video.play() } catch(_) {}
+
+    // 2. ATTENDRE VIDÉO PRÊTE
+    await new Promise((ok, fail) => {
+      if ($video.readyState >= 2) { ok(); return }
+      const t = setTimeout(()=>fail(new Error('La caméra n\'a pas démarré (timeout 12s)')), 12000)
+      $video.addEventListener('canplay', ()=>{ clearTimeout(t); ok() }, {once:true})
+      $video.addEventListener('error',   ()=>{ clearTimeout(t); fail(new Error('Erreur flux vidéo')) }, {once:true})
+    })
+
+    // 3. UI
+    $intro.classList.add('out')
+    setTimeout(()=>$intro.style.display='none', 1200)
+    $loading.classList.add('on')
+    prog(4, 'Moteur 3D…')
+
+    // 4. THREE.JS
+    initThree()
+    prog(10, 'Chargement IA (30s à la première ouverture)…')
+
+    // 5. MEDIAPIPE
+    await loadMediaPipe()
+
+    // 6. DÉMARRER
+    $loading.classList.remove('on')
+    t0 = performance.now()
+    fpsLast = t0
+    running = true
+    loop()
+
+  } catch(e) {
+    die(e.message || String(e))
+  }
+})
+
+// ══════════════════════════════════════════════════════════════════════════════
+// THREE.JS INIT
+// ══════════════════════════════════════════════════════════════════════════════
+function initThree() {
+  renderer = new THREE.WebGLRenderer({
+    antialias:false, alpha:false,
+    powerPreference:'high-performance',
+    stencil:false, depth:false
+  })
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setSize(innerWidth, innerHeight)
+  renderer.setClearColor(0x000000, 1)
+  renderer.toneMapping = THREE.NoToneMapping
+  $c3d.appendChild(renderer.domElement)
+
+  scene  = new THREE.Scene()
+  camera = new THREE.OrthographicCamera(-1,1,1,-1,0.01,100)
+  camera.position.z = 1
+
+  particles = new ParticleSystem(scene)
+  skeleton  = new SkeletonRenderer(scene)
+  snapFx2   = new SnapEffect(scene)
+
+  const rp = new RenderPass(scene, camera)
+
+  bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(innerWidth, innerHeight),
+    0.55, 0.65, 0.08
+  )
+
+  finalPass = new ShaderPass({
+    uniforms:{
+      tDiffuse:{value:null},
+      uAberr:{value:0},
+      uTime:{value:0},
+      uPulse:{value:0}
+    },
+    vertexShader:`
+      varying vec2 vUv;
+      void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }
+    `,
+    fragmentShader:`
+      precision highp float;
+      uniform sampler2D tDiffuse;
+      uniform float uAberr,uTime,uPulse;
+      varying vec2 vUv;
+      void main(){
+        vec2 c=vUv-0.5; float d=length(c);
+        float ab=uAberr*d;
+        vec3 col;
+        col.r=texture2D(tDiffuse,vUv+c*ab*1.5).r;
+        col.g=texture2D(tDiffuse,vUv).g;
+        col.b=texture2D(tDiffuse,vUv-c*ab*1.0).b;
+        col*=1.0-smoothstep(0.26,0.98,d*0.88);
+        col+=vec3(uPulse*0.04,uPulse*0.07,uPulse*0.04);
+        col=mix(col,col*vec3(0.90,1.0,1.06),0.11);
+        gl_FragColor=vec4(col,1.0);
+      }
+    `
+  })
+  finalPass.renderToScreen = true
+
+  composer = new EffectComposer(renderer)
+  composer.addPass(rp)
+  composer.addPass(bloomPass)
+  composer.addPass(finalPass)
+
+  window.addEventListener('resize', ()=>{
+    renderer.setSize(innerWidth,innerHeight)
+    composer.setSize(innerWidth,innerHeight)
+    bloomPass.resolution.set(innerWidth,innerHeight)
+  }, {passive:true})
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MEDIAPIPE LOAD
+// ══════════════════════════════════════════════════════════════════════════════
+async function loadMediaPipe() {
+  const {FilesetResolver,FaceLandmarker,PoseLandmarker,HandLandmarker} =
+    await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm')
+
+  prog(18, 'Runtime WebAssembly…')
+  const vision = await FilesetResolver.forVisionTasks(
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+  )
+
+  prog(34, 'Modèle visage (478 points)…')
+  const face = await FaceLandmarker.createFromOptions(vision, {
+    baseOptions:{
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+      delegate:'CPU'
+    },
+    runningMode:'VIDEO', numFaces:1,
+    outputFaceBlendshapes:false,
+    outputFacialTransformationMatrixes:false
+  })
+
+  prog(58, 'Modèle corps (33 points)…')
+  const pose = await PoseLandmarker.createFromOptions(vision, {
+    baseOptions:{
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+      delegate:'CPU'
+    },
+    runningMode:'VIDEO', numPoses:1,
+    minPoseDetectionConfidence:0.5,
+    minPosePresenceConfidence:0.5,
+    minTrackingConfidence:0.5
+  })
+
+  prog(80, 'Modèle mains (21×2 points)…')
+  const hand = await HandLandmarker.createFromOptions(vision, {
+    baseOptions:{
+      modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+      delegate:'CPU'
+    },
+    runningMode:'VIDEO', numHands:2,
+    minHandDetectionConfidence:0.5,
+    minHandPresenceConfidence:0.5,
+    minTrackingConfidence:0.5
+  })
+
+  prog(96, 'Calibration…')
+  tracker = new Tracker(face, pose, hand, $video)
+
+  snapDet = new SnapDetector()
+  snapDet.onSnap = (x,y,hi) => {
+    const nx=-(x*2-1), ny=-(y*2-1)
+    snapFx2.trigger(nx,ny)
+    skeleton.snapFlash[hi] = 1.0
+    bloomBurst = 1.0
+    snapTimer  = 14
+    // Flash UI
+    $snapFx.classList.add('pop')
+    setTimeout(()=>$snapFx.classList.remove('pop'), 80)
+  }
+  prog(100,'Prêt — place-toi dans le cadre')
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// BOUCLE PRINCIPALE
+// ══════════════════════════════════════════════════════════════════════════════
+function loop() {
+  if (!running) return
+  rafId = requestAnimationFrame(loop)
+  const now = performance.now()
+  const t   = (now - t0) / 1000
+
+  // FPS
+  fpsCount++
+  if (now - fpsLast >= 1000) {
+    fps = fpsCount; fpsCount = 0; fpsLast = now
+    if (hudActive) {
+      $hFps.textContent = fps
+      $hPts.textContent = particles ? particles.liveCount : 0
+      $hLm.textContent  = tracker  ? tracker.landmarks.length : 0
+    }
+  }
+
+  tracker.detect(now)
+  const lms = tracker.landmarks
+  let spd   = tracker.globalSpeed
+
+  snapDet.update(tracker.handLM, tracker.handCount)
+
+  if (snapTimer > 0) { spd = Math.max(spd, snapTimer/14); snapTimer-- }
+
+  if (lms.length > 0) particles.retarget(lms)
+  particles.update(lms, t, spd)
+  skeleton.update(tracker, t)
+  snapFx2.update(t)
+
+  if (hudActive) $hSpd.textContent = (spd*100).toFixed(0)+'%'
+
+  // Post-processing
+  const fu = finalPass.uniforms
+  fu.uAberr.value += (spd*0.012 - fu.uAberr.value)*0.07
+  fu.uTime.value   = t
+  const sf  = snapFx2.flashIntensity || 0
+  const dv  = spd - prevSpd
+  const op  = fu.uPulse.value
+  fu.uPulse.value = sf>0.1 ? Math.max(op,sf*0.8) : dv>0.2 ? Math.min(1,op+dv*1.2) : op*0.82
+  prevSpd = spd
+
+  if (bloomBurst > 0) {
+    bloomPass.strength = 0.5 + bloomBurst*1.1
+    bloomBurst *= 0.83
+    if (bloomBurst < 0.01) bloomBurst = 0
+  } else {
+    bloomPass.strength = 0.5 + spd*0.4
+  }
+
+  composer.render()
+}
+
+// ── CLEANUP ───────────────────────────────────────────────────────────────────
+window.addEventListener('beforeunload', ()=>{
+  running=false; if(rafId) cancelAnimationFrame(rafId)
+  try{tracker?.dispose()}catch(_){}
+  try{particles?.dispose()}catch(_){}
+  try{skeleton?.dispose()}catch(_){}
+  try{snapFx2?.dispose()}catch(_){}
+  try{renderer?.dispose()}catch(_){}
+})
+
+let pausedAt=0
+document.addEventListener('visibilitychange', ()=>{
+  if (document.hidden) {
+    running=false; pausedAt=performance.now()
+    if(rafId) cancelAnimationFrame(rafId)
+  } else if (tracker) {
+    t0 += performance.now()-pausedAt
+    running=true; loop()
+  }
+})
+
+// ════════════════════════════════════════════════════════════════════════════
+// ███ TRACKER — MediaPipe EMA smoothing + assemblage landmarks
+// ════════════════════════════════════════════════════════════════════════════
+class Tracker {
+  constructor(face,pose,hand,video){
+    this._f=face; this._p=pose; this._h=hand; this._v=video
+    this._smF=[]; this._smP=[]; this._smH=[]
+    this._pvF=[]; this._pvP=[]; this._pvH=[]
+    this._handCount=0
+    this.landmarks=[]; this.globalSpeed=0; this._gsEMA=0; this._lastTs=-1
+  }
+  detect(nowMs){
+    if(!this._v||this._v.readyState<2) return
+    if(nowMs<=this._lastTs) return
+    this._lastTs=nowMs
+    try{const r=this._f.detectForVideo(this._v,nowMs);if(r.faceLandmarks?.length>0)this._smooth(r.faceLandmarks[0],this._smF,this._pvF,.25)}catch(_){}
+    try{const r=this._p.detectForVideo(this._v,nowMs);if(r.landmarks?.length>0)this._smooth(r.landmarks[0],this._smP,this._pvP,.20)}catch(_){}
+    try{
+      const r=this._h.detectForVideo(this._v,nowMs)
+      if(r.landmarks?.length>0){this._handCount=r.landmarks.length;const a=[];for(const h of r.landmarks)a.push(...h);this._smooth(a,this._smH,this._pvH,.22)}
+      else{this._handCount=0;this._smH.length=this._pvH.length=0}
+    }catch(_){}
+    this._assemble()
+  }
+  _smooth(raw,sm,pv,alpha){
+    const n=raw.length
+    if(sm.length!==n){
+      sm.length=pv.length=n
+      for(let i=0;i<n;i++){const p=_ndc(raw[i]);sm[i]={...p,vx:0,vy:0,speed:0};pv[i]={x:p.x,y:p.y,z:p.z}}
+      return
+    }
+    let mx=0
+    for(let i=0;i<n;i++){
+      const p=_ndc(raw[i])
+      const sx=alpha*p.x+(1-alpha)*sm[i].x, sy=alpha*p.y+(1-alpha)*sm[i].y, sz=alpha*p.z+(1-alpha)*sm[i].z
+      const vx=sx-pv[i].x, vy=sy-pv[i].y, sp=Math.sqrt(vx*vx+vy*vy)
+      sm[i]={x:sx,y:sy,z:sz,vx,vy,speed:_ns(sp)}; pv[i].x=sx;pv[i].y=sy;pv[i].z=sz
+      if(sp>mx)mx=sp
+    }
+    const n2=_ns(mx,.010); this._gsEMA=.15*n2+.85*this._gsEMA; this.globalSpeed=this._gsEMA
+  }
+  _assemble(){
+    this.landmarks=[]
+    const FI=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109,46,53,52,65,55,285,295,282,283,276,33,7,163,144,145,153,154,155,133,362,382,381,380,374,373,390,249,263,1,2,98,327,168,5,4,6,61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146,10,151,9,8]
+    for(const i of FI){const lm=this._smF[i];if(lm)this.landmarks.push({...lm,weight:2.2,group:'face'})}
+    for(let i=0;i<this._smP.length;i++){const lm=this._smP[i];if(lm)this.landmarks.push({...lm,weight:i>=15?3.5:2.2,group:'pose'})}
+    for(let i=0;i<this._smH.length;i++){const lm=this._smH[i];if(lm)this.landmarks.push({...lm,weight:[4,8,12,16,20].includes(i%21)?4.5:3.2,group:'hand'})}
+  }
+  get faceLM(){return this._smF} get poseLM(){return this._smP} get handLM(){return this._smH} get handCount(){return this._handCount}
+  dispose(){try{this._f.close()}catch(_){}try{this._p.close()}catch(_){}try{this._h.close()}catch(_){}}
+}
+const _ndc = lm=>({x:-(lm.x*2-1),y:-(lm.y*2-1),z:(lm.z||0)*.22})
+const _ns  = (s,c=.035)=>1-Math.exp(-s/c)
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// ███ PERLIN NOISE 3D
+// ════════════════════════════════════════════════════════════════════════════
+const _pSrc=new Uint8Array(256);for(let i=0;i<256;i++)_pSrc[i]=i
+for(let i=255;i>0;i--){const j=Math.floor(Math.random()*(i+1)),t=_pSrc[i];_pSrc[i]=_pSrc[j];_pSrc[j]=t}
+const _P=new Uint8Array(512);for(let i=0;i<512;i++)_P[i]=_pSrc[i&255]
+function noise3(x,y,z){
+  const X=Math.floor(x)&255,Y=Math.floor(y)&255,Z=Math.floor(z)&255
+  x-=Math.floor(x);y-=Math.floor(y);z-=Math.floor(z)
+  const u=x*x*x*(x*(x*6-15)+10),v=y*y*y*(y*(y*6-15)+10),w=z*z*z*(z*(z*6-15)+10)
+  const A=_P[X]+Y,AA=_P[A]+Z,AB=_P[A+1]+Z,B=_P[X+1]+Y,BA=_P[B]+Z,BB=_P[B+1]+Z
+  const g=(h,a,b,c)=>{const hh=h&15,u2=hh<8?a:b,v2=hh<4?b:hh===12||hh===14?a:c;return((hh&1)?-u2:u2)+((hh&2)?-v2:v2)}
+  const L=(a,b,t)=>a+(b-a)*t
+  return L(L(L(g(_P[AA],x,y,z),g(_P[BA],x-1,y,z),u),L(g(_P[AB],x,y-1,z),g(_P[BB],x-1,y-1,z),u),v),L(L(g(_P[AA+1],x,y,z-1),g(_P[BA+1],x-1,y,z-1),u),L(g(_P[AB+1],x,y-1,z-1),g(_P[BB+1],x-1,y-1,z-1),u),v),w)
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ███ PARTICLE SYSTEM — 65 000 particules bioluminescentes
+// ════════════════════════════════════════════════════════════════════════════
+const P_VERT=`
+precision highp float;
+attribute vec3 aPos; attribute float aVel,aLife,aType,aSeed;
+uniform float uTime,uPR,uGS;
+varying float vLife,vSpd,vType,vSeed,vInt;
+float h(float n){return fract(sin(n)*43758.5453);}
+float vn(float x){float i=floor(x),f=fract(x),u=f*f*(3.-2.*f);return mix(h(i),h(i+1.),u);}
+void main(){
+  vLife=aLife;vSpd=aVel;vType=aType;vSeed=aSeed;
+  float rest=1.-smoothstep(.15,.7,uGS);
+  vec3 pos=aPos;
+  pos.x+=(vn(uTime*(.9+aSeed*.7)+aSeed*19.3)*2.-1.)*.0019*rest;
+  pos.y+=(vn(uTime*(.9+aSeed*.7)+aSeed*37.1+50.)*2.-1.)*.0019*rest;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+  float base=aType<.5?1.0+aSeed*.9:aType<1.5?1.4+aSeed*.9:.7+aSeed*.6;
+  float sm=aType<.5?1.+uGS*1.6:1.+uGS*3.2;
+  float birth=smoothstep(0.,.09,aLife);
+  float death=1.-smoothstep(.50,1.,aLife);
+  float tw=.78+.22*sin(uTime*(3.5+aSeed*6.)+aSeed*6.2832);
+  vInt=birth*death;
+  gl_PointSize=clamp(base*sm*birth*death*tw*uPR,.3,11.);
+}`
+const P_FRAG=`
+precision highp float;
+varying float vLife,vSpd,vType,vSeed,vInt;
+uniform float uTime,uGS;
+vec3 bCol(float s){
+  vec3 c0=vec3(0.,.88,.88),c1=vec3(.12,.78,1.),c2=vec3(.75,1.,.78),c3=vec3(1.,1.,1.);
+  if(s<.45)return mix(c0,c1,s/.45);
+  if(s<.80)return mix(c1,c2,(s-.45)/.35);
+  return mix(c2,c3,(s-.80)/.20);
+}
+float gd(vec2 uv){
+  vec2 p=uv*2.-1.;float d=length(p);if(d>1.)return 0.;
+  return pow(max(0.,1.-d*4.2),4.2)+pow(max(0.,1.-d*1.9),2.)*.16;
+}
+void main(){
+  float g=gd(gl_PointCoord);if(g<.003)discard;
+  float spd=clamp(mix(vSpd,max(vSpd,uGS*.45),.2),0.,1.);
+  vec3 col=bCol(spd);
+  if(vType>.5&&vType<1.5){float d=length(gl_PointCoord*2.-1.);col.r=min(1.,col.r+spd*.11*d);col.b=max(0.,col.b-spd*.08*d);}
+  float ba=vType<.5?.65:vType<1.5?.94:.48;
+  float fl=.87+.13*sin(uTime*3.8+vSeed*10.5);
+  float lf=1.-smoothstep(.38,.96,vLife);
+  float alpha=g*vInt*ba*fl*lf;
+  gl_FragColor=vec4(col*alpha,alpha);
+}`
+
+const MAX_P=65000
+const SPR=[0.048,0.090,0.032], DMP=[0.886,0.798,0.914], RAD=[0.010,0.003,0.026]
+
+class ParticleSystem {
+  constructor(scene){
+    this._scene=scene;this._count=0;this._frame=0
+    const N=MAX_P
+    this._px=new Float32Array(N);this._py=new Float32Array(N);this._pz=new Float32Array(N)
+    this._vx=new Float32Array(N);this._vy=new Float32Array(N)
+    this._tx=new Float32Array(N);this._ty=new Float32Array(N);this._tz=new Float32Array(N)
+    this._life=new Float32Array(N);this._mxL=new Float32Array(N)
+    this._type=new Uint8Array(N)
+    this._spr=new Float32Array(N);this._dmp=new Float32Array(N)
+    this._ang=new Float32Array(N);this._seed=new Float32Array(N);this._spd=new Float32Array(N)
+    const geo=new THREE.BufferGeometry()
+    const mk=(n,s)=>{const a=new THREE.BufferAttribute(new Float32Array(n*s),s);a.setUsage(THREE.DynamicDrawUsage);return a}
+    this._gP=mk(N,3);this._gV=mk(N,1);this._gL=mk(N,1)
+    this._gTy=new THREE.BufferAttribute(new Float32Array(N),1);this._gTy.setUsage(THREE.StaticDrawUsage)
+    this._gSd=new THREE.BufferAttribute(new Float32Array(N),1);this._gSd.setUsage(THREE.StaticDrawUsage)
+    geo.setAttribute('aPos',this._gP);geo.setAttribute('aVel',this._gV)
+    geo.setAttribute('aLife',this._gL);geo.setAttribute('aType',this._gTy)
+    geo.setAttribute('aSeed',this._gSd);geo.setDrawRange(0,0)
+    this._uni={uTime:{value:0},uPR:{value:Math.min(devicePixelRatio,2)},uGS:{value:0}}
+    const mat=new THREE.ShaderMaterial({uniforms:this._uni,vertexShader:P_VERT,fragmentShader:P_FRAG,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false})
+    this._mesh=new THREE.Points(geo,mat);this._mesh.frustumCulled=false;scene.add(this._mesh)
+    this._N=N
+  }
+  get liveCount(){return this._count}
+  update(lms,t,gs){
+    this._frame++;this._uni.uTime.value=t;this._uni.uGS.value=gs
+    if(lms?.length>0)this._spawn(lms,gs)
+    this._sim(t,gs);this._upload()
+  }
+  retarget(lms){
+    if(!lms?.length)return
+    for(let i=0;i<this._count;i+=5){
+      if(this._life[i]/this._mxL[i]>.60)continue
+      const lm=this._near(lms,this._px[i],this._py[i])
+      const r=RAD[this._type[i]]||.010,a=this._ang[i]+this._frame*.00040
+      this._tx[i]=lm.x+Math.cos(a)*r;this._ty[i]=lm.y+Math.sin(a)*r;this._tz[i]=lm.z||0
+      this._spd[i]+=(lm.speed-this._spd[i])*.055
+    }
+  }
+  _near(lms,x,y){
+    let best=lms[0],bd=1e9,st=Math.max(1,(lms.length/42)|0)
+    for(let i=0;i<lms.length;i+=st){const dx=lms[i].x-x,dy=lms[i].y-y,d=dx*dx+dy*dy;if(d<bd){bd=d;best=lms[i]}}
+    return best
+  }
+  _spawn(lms,gs){
+    const budget=Math.floor(210*(.28+gs*.72))
+    for(let s=0;s<budget&&this._count<this._N;s++){
+      const lm=this._pick(lms);if(!lm)break
+      const rnd=Math.random();let type=rnd<.70?0:rnd<.88?1:2
+      if(gs>.42&&Math.random()<gs*.52)type=1
+      const i=this._count,r=RAD[type],ang=Math.random()*Math.PI*2
+      const sp=type===1?(Math.random()-.5)*.004:r*(.38+Math.random()*.62)
+      this._px[i]=lm.x+Math.cos(ang)*sp;this._py[i]=lm.y+Math.sin(ang)*sp;this._pz[i]=(lm.z||0)+(Math.random()-.5)*.009
+      if(type===1){const ej=.004+gs*.015;this._vx[i]=Math.cos(ang)*ej+(lm.vx||0)*3.8;this._vy[i]=Math.sin(ang)*ej+(lm.vy||0)*3.8}
+      else{this._vx[i]=(Math.random()-.5)*.001;this._vy[i]=(Math.random()-.5)*.001}
+      this._tx[i]=lm.x+Math.cos(ang)*r;this._ty[i]=lm.y+Math.sin(ang)*r;this._tz[i]=lm.z||0
+      this._type[i]=type;this._life[i]=0
+      this._mxL[i]=type===1?8+Math.random()*32:Math.max(8,40+Math.random()*115*(1-gs*.22))
+      this._seed[i]=Math.random();this._ang[i]=ang;this._spr[i]=SPR[type];this._dmp[i]=DMP[type];this._spd[i]=lm.speed||0
+      this._count++
+    }
+  }
+  _sim(t,gs){
+    const doN=(this._frame%4)===0,nA=.00042*(1-gs*.82)
+    const doR=(this._frame%8)===0,R2=.015*.015
+    for(let i=this._count-1;i>=0;i--){
+      this._life[i]++
+      if(this._life[i]>=this._mxL[i]){this._sw(i,--this._count);continue}
+      const dx=this._tx[i]-this._px[i],dy=this._ty[i]-this._py[i]
+      this._vx[i]+=dx*this._spr[i];this._vy[i]+=dy*this._spr[i]
+      if(doN&&nA>1e-5){
+        this._vx[i]+=noise3(this._px[i]*1.2,this._py[i]*1.2,t*.30+this._seed[i]*8)*nA
+        this._vy[i]+=noise3(this._px[i]*1.2+40,this._py[i]*1.2+40,t*.30+this._seed[i]*8)*nA
+      }
+      if(doR){
+        const end=Math.min(i+25,this._count)
+        for(let j=i+1;j<end;j++){const rx=this._px[i]-this._px[j],ry=this._py[i]-this._py[j],d2=rx*rx+ry*ry;if(d2<R2&&d2>1e-8){const d=Math.sqrt(d2),f=.00006*(1-d/.015),fx=(rx/d)*f,fy=(ry/d)*f;this._vx[i]+=fx;this._vy[i]+=fy;this._vx[j]-=fx;this._vy[j]-=fy}}
+      }
+      this._vx[i]*=this._dmp[i];this._vy[i]*=this._dmp[i]
+      this._px[i]+=this._vx[i];this._py[i]+=this._vy[i]
+      const sp=Math.sqrt(this._vx[i]*this._vx[i]+this._vy[i]*this._vy[i])
+      this._spd[i]+=(Math.min(sp/.011,1)-this._spd[i])*.13
+    }
+  }
+  _upload(){
+    const n=this._count,p=this._gP.array
+    for(let i=0;i<n;i++){const i3=i*3;p[i3]=this._px[i];p[i3+1]=this._py[i];p[i3+2]=this._pz[i];this._gV.array[i]=this._spd[i];this._gL.array[i]=this._life[i]/this._mxL[i];this._gTy.array[i]=this._type[i];this._gSd.array[i]=this._seed[i]}
+    this._gP.needsUpdate=this._gV.needsUpdate=this._gL.needsUpdate=true
+    this._gTy.needsUpdate=this._gSd.needsUpdate=true
+    this._mesh.geometry.setDrawRange(0,n)
+  }
+  _sw(a,b){if(a===b)return;const sw=arr=>{const t=arr[a];arr[a]=arr[b];arr[b]=t};[this._px,this._py,this._pz,this._vx,this._vy,this._tx,this._ty,this._tz,this._life,this._mxL,this._spr,this._dmp,this._ang,this._seed,this._spd].forEach(sw);const t=this._type[a];this._type[a]=this._type[b];this._type[b]=t}
+  _pick(lms){let tot=0;for(const l of lms)tot+=l.weight;let r=Math.random()*tot;for(const l of lms){r-=l.weight;if(r<=0)return l}return lms[lms.length-1]}
+  dispose(){this._scene.remove(this._mesh);this._mesh.geometry.dispose();this._mesh.material.dispose()}
+}
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// ███ SKELETON RENDERER — Wireframe biomécanique ultra-dense
+// ════════════════════════════════════════════════════════════════════════════
+const FACE_CONN=[
+  [10,338],[338,297],[297,332],[332,284],[284,251],[251,389],[389,356],[356,454],
+  [454,323],[323,361],[361,288],[288,397],[397,365],[365,379],[379,378],[378,400],
+  [400,377],[377,152],[152,148],[148,176],[176,149],[149,150],[150,136],[136,172],
+  [172,58],[58,132],[132,93],[93,234],[234,127],[127,162],[162,21],[21,54],
+  [54,103],[103,67],[67,109],[109,10],
+  [276,283],[283,282],[282,295],[295,285],[300,293],[293,334],[334,296],[296,336],
+  [46,53],[53,52],[52,65],[65,55],[70,63],[63,105],[105,66],[66,107],
+  [263,249],[249,390],[390,373],[373,374],[374,380],[380,381],[381,382],[382,362],
+  [362,398],[398,384],[384,385],[385,386],[386,387],[387,388],[388,466],[466,263],
+  [33,7],[7,163],[163,144],[144,145],[145,153],[153,154],[154,155],[155,133],
+  [133,173],[173,157],[157,158],[158,159],[159,160],[160,161],[161,246],[246,33],
+  [474,475],[475,476],[476,477],[477,474],[469,470],[470,471],[471,472],[472,469],
+  [168,6],[6,197],[197,195],[195,5],[5,4],[4,1],[1,19],[19,94],[94,2],
+  [49,48],[48,220],[220,115],[115,131],[131,134],[134,102],[102,49],
+  [279,278],[278,294],[294,344],[344,360],[360,363],[363,331],[331,279],
+  [61,185],[185,40],[40,39],[39,37],[37,0],[0,267],[267,269],[269,270],[270,409],[409,291],
+  [61,146],[146,91],[91,181],[181,84],[84,17],[17,314],[314,405],[405,321],[321,375],[375,291],
+  [78,191],[191,80],[80,81],[81,82],[82,13],[13,312],[312,311],[311,310],[310,415],[415,308],
+  [78,95],[95,88],[88,178],[178,87],[87,14],[14,317],[317,402],[402,318],[318,324],[324,308],
+  [116,123],[123,147],[147,213],[213,192],[192,214],[214,210],
+  [345,352],[352,376],[376,433],[433,416],[416,434],[434,430],
+  [2,164],[164,393],[393,391],[391,322],[175,199],[152,377],[377,400],
+  [10,151],[151,9],[9,8],[8,168],[21,162],[162,127],[127,234],
+  [251,284],[284,332],[332,297],[108,69],[69,104],[104,68],[68,71],
+  [337,299],[299,333],[333,297],
+]
+const HAND_CONN=[
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17],
+  [0,5],[0,9],[0,13],[5,9],[9,13],[13,17],
+  [1,5],[2,6],[3,7],[5,17],[6,10],[7,11],[8,12],[12,16],
+]
+const SCOL={
+  face:[0.00,0.94,0.90],bone:[0.00,0.83,1.00],muscle:[0.04,0.96,0.74],
+  tendon:[0.00,0.66,0.90],joint:[0.10,1.00,0.92],hb:[0.05,1.00,0.88],ht:[0.18,1.00,0.65]
+}
+const SPOOL=2200
+
+const _p2=(dx,dy)=>{const l=Math.sqrt(dx*dx+dy*dy);return l<1e-7?{nx:1,ny:0}:{nx:-dy/l,ny:dx/l}}
+const _lp=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:(a.z||0)+((b.z||0)-(a.z||0))*t,speed:(a.speed||0)+((b.speed||0)-(a.speed||0))*t})
+const _sh=(p,nx,ny,d)=>({x:p.x+nx*d,y:p.y+ny*d,z:p.z||0,speed:p.speed||0})
+const _mid=(a,b)=>_lp(a,b,.5)
+const _bll=(t,pk,h)=>{const d=t-pk;return h*Math.exp(-d*d*13)}
+
+class SkeletonRenderer {
+  constructor(scene){
+    this._scene=scene;this._pool=[];this._idx=0;this._t=0;this.snapFlash=[0,0]
+    for(let i=0;i<SPOOL;i++){
+      const geo=new THREE.BufferGeometry()
+      const pos=new THREE.BufferAttribute(new Float32Array(6),3);pos.setUsage(THREE.DynamicDrawUsage)
+      geo.setAttribute('position',pos);geo.setDrawRange(0,2)
+      const mat=new THREE.LineBasicMaterial({color:0x00eedd,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false})
+      const line=new THREE.Line(geo,mat);line.frustumCulled=false;scene.add(line)
+      this._pool.push({pos,mat})
+    }
+  }
+  update(trk,t){
+    this._t=t;const gs=trk.globalSpeed
+    for(let i=0;i<SPOOL;i++)this._pool[i].mat.opacity=0
+    this._idx=0
+    const F=trk.faceLM,P=trk.poseLM,H=trk.handLM
+    if(F.length>0)for(const[a,b]of FACE_CONN){const la=F[a],lb=F[b];if(la&&lb)this._ln(la,lb,'face',gs,.14)}
+    if(P.length>=29)this._body(P,gs)
+    const nH=trk.handCount
+    if(H.length>0&&nH>0)for(let h=0;h<nH;h++){const o=h*21;if(o+20<H.length)this._hand(H,o,gs,this.snapFlash[h]||0)}
+    for(let h=0;h<2;h++){if(this.snapFlash[h]>.003)this.snapFlash[h]*=.87;else this.snapFlash[h]=0}
+  }
+  _body(p,gs){
+    const G=i=>p[i]
+    const ls=G(11),rs=G(12),lh=G(23),rh=G(24)
+    const le=G(13),re=G(14),lw=G(15),rw=G(16)
+    const lk=G(25),rk=G(26),la=G(27),ra=G(28),hd=G(0)
+    const lhl=G(29),rhl=G(30),lt=G(31),rt=G(32)
+    // COU
+    if(hd&&ls&&rs){
+      const nb=_mid(ls,rs);this._ln(hd,nb,'bone',gs,.20)
+      this._ln(hd,ls,'muscle',gs,.10);this._ln(hd,rs,'muscle',gs,.10)
+      for(const ox of[-.014,.014]){const o1={x:hd.x+ox,y:hd.y+.010,z:hd.z||0,speed:hd.speed||0};this._ln(o1,ls,'tendon',gs,.08);this._ln(o1,rs,'tendon',gs,.08)}
+    }
+    // COLONNE + CAGE THORACIQUE
+    if(ls&&rs&&lh&&rh){
+      const sT=_mid(ls,rs),sB=_mid(lh,rh)
+      const sdx=sB.x-sT.x,sdy=sB.y-sT.y
+      const{nx:snx,ny:sny}=_p2(sdx,sdy)
+      const fwdX=sny,fwdY=-snx
+      this._ln(sT,sB,'bone',gs,.20)
+      // 12 vertèbres
+      for(let v=1;v<=12;v++){
+        const t=v/13,vpt=_lp(sT,sB,t)
+        const hw=(0.007+0.015*Math.sin(t*Math.PI))*(t<.72?1:.60)
+        this._ln(_sh(vpt,snx,sny,-hw),_sh(vpt,snx,sny,hw),'bone',gs,.10)
+        this._ln(vpt,{x:vpt.x+fwdX*.010,y:vpt.y+fwdY*.010,z:vpt.z||0,speed:vpt.speed||0},'bone',gs,.08)
+      }
+      // 7 paires de côtes
+      const rD=[{t:.06,w:.056,arc:.022,op:.13},{t:.16,w:.073,arc:.028,op:.12},{t:.27,w:.086,arc:.034,op:.12},{t:.38,w:.092,arc:.036,op:.11},{t:.49,w:.088,arc:.031,op:.10},{t:.60,w:.075,arc:.022,op:.09},{t:.70,w:.062,arc:.012,op:.08}]
+      const sPs=[]
+      for(const{t,w,arc,op}of rD){
+        const cn=_lp(sT,sB,t),rL=_sh(cn,snx,sny,-w),rR=_sh(cn,snx,sny,w)
+        const st={x:cn.x+fwdX*arc,y:cn.y+fwdY*arc,z:cn.z||0,speed:cn.speed||0};sPs.push(st)
+        const mL={x:(rL.x+st.x)*.5+fwdX*arc*.3,y:(rL.y+st.y)*.5+fwdY*arc*.3,z:rL.z||0,speed:rL.speed||0}
+        const mR={x:(rR.x+st.x)*.5+fwdX*arc*.3,y:(rR.y+st.y)*.5+fwdY*arc*.3,z:rR.z||0,speed:rR.speed||0}
+        this._ln(rL,mL,'tendon',gs,op);this._ln(mL,st,'tendon',gs,op)
+        this._ln(rR,mR,'tendon',gs,op);this._ln(mR,st,'tendon',gs,op)
+        this._ln(rL,rR,'tendon',gs,op*.40)
+      }
+      for(let i=0;i<sPs.length-1;i++)this._ln(sPs[i],sPs[i+1],'bone',gs,.14)
+      // Pectoraux
+      if(ls&&sPs[2]){const{nx:px,ny:py}=_p2(sPs[2].x-ls.x,sPs[2].y-ls.y);for(let f=0;f<4;f++)this._ln(_sh(ls,px,py,(f/3*2-1)*.026),sPs[Math.min(f+1,sPs.length-1)],'muscle',gs,.09)}
+      if(rs&&sPs[2]){const{nx:px,ny:py}=_p2(sPs[2].x-rs.x,sPs[2].y-rs.y);for(let f=0;f<4;f++)this._ln(_sh(rs,px,py,(f/3*2-1)*.026),sPs[Math.min(f+1,sPs.length-1)],'muscle',gs,.09)}
+      // Grand dorsal
+      if(ls&&lh){this._ln(ls,lh,'tendon',gs,.08);this._ln(ls,rh,'tendon',gs,.06)}
+      if(rs&&rh){this._ln(rs,rh,'tendon',gs,.08);this._ln(rs,lh,'tendon',gs,.06)}
+      // Trapèzes
+      const sMid=_lp(sT,sB,.30);if(ls)this._ln(ls,sMid,'tendon',gs,.08);if(rs)this._ln(rs,sMid,'tendon',gs,.08)
+      // Abdominaux 3×4
+      const aT=_lp(sT,sB,.52),aB=_lp(sT,sB,.95),aW=.046
+      for(let c=-1;c<=1;c++)this._ln(_sh(aT,snx,sny,c*aW*.52),_sh(aB,snx,sny,c*aW*.52),'muscle',gs,.09)
+      for(let r=1;r<=4;r++){const pt=_lp(aT,aB,r/5);this._ln(_sh(pt,snx,sny,-aW),_sh(pt,snx,sny,aW),'muscle',gs,.08)}
+      // Obliques
+      for(let i=0;i<4;i++){
+        const t1=.52+i*.10,t2=.60+i*.10
+        this._ln(_sh(_lp(sT,sB,t1),snx,sny,-aW*1.4),_sh(_lp(sT,sB,t2),snx,sny,aW*.40),'tendon',gs,.07)
+        this._ln(_sh(_lp(sT,sB,t1),snx,sny,aW*1.4),_sh(_lp(sT,sB,t2),snx,sny,-aW*.40),'tendon',gs,.07)
+      }
+    }
+    // CLAVICULES
+    if(ls&&rs)this._ln(ls,rs,'bone',gs,.18)
+    // DELTOÏDES + BRAS
+    if(ls&&le){this._deltoid(ls,le,gs);if(lw)this._arm(ls,le,lw,gs)}
+    if(rs&&re){this._deltoid(rs,re,gs);if(rw)this._arm(rs,re,rw,gs)}
+    // BASSIN
+    if(lh&&rh){
+      this._ln(lh,rh,'bone',gs,.18)
+      const hm=_mid(lh,rh),{nx:hnx,ny:hny}=_p2(rh.x-lh.x,rh.y-lh.y)
+      const pub={x:hm.x+hny*.024,y:hm.y-hnx*.024,z:hm.z||0,speed:hm.speed||0}
+      this._ln(lh,pub,'tendon',gs,.08);this._ln(rh,pub,'tendon',gs,.08)
+      this._ln(lh,_sh(lh,hnx,hny,-.030),'bone',gs,.10);this._ln(rh,_sh(rh,hnx,hny,.030),'bone',gs,.10)
+    }
+    // JAMBES
+    if(lh&&lk&&la)this._leg(lh,lk,la,gs);if(rh&&rk&&ra)this._leg(rh,rk,ra,gs)
+    // PIEDS
+    if(la&&lhl&&lt)this._foot(la,lhl,lt,gs);if(ra&&rhl&&rt)this._foot(ra,rhl,rt,gs)
+  }
+  _deltoid(sh,el,gs){
+    const dx=el.x-sh.x,dy=el.y-sh.y,{nx,ny}=_p2(dx,dy)
+    const offs=[-.030,-.012,.012,.030],ins=[.24,.28,.30,.26]
+    for(let f=0;f<4;f++){
+      const orig=_sh(sh,nx,ny,offs[f]),ins2=_lp(sh,el,ins[f])
+      const pk=_lp(orig,ins2,.45),b=_bll(.5,.45,.018+f*.003)
+      const bp={x:pk.x+nx*b,y:pk.y+ny*b,z:pk.z||0,speed:pk.speed||0}
+      this._ln(orig,bp,'muscle',gs,.10);this._ln(bp,ins2,'muscle',gs,.10)
+    }
+  }
+  _arm(sh,el,wr,gs){
+    const dx1=el.x-sh.x,dy1=el.y-sh.y,dx2=wr.x-el.x,dy2=wr.y-el.y
+    const{nx:nx1,ny:ny1}=_p2(dx1,dy1),{nx:nx2,ny:ny2}=_p2(dx2,dy2)
+    this._ln(sh,el,'bone',gs,.18);this._ln(el,wr,'bone',gs,.18)
+    // Biceps
+    let b1=null,b2=null
+    for(let i=0;i<=10;i++){const t=i/10,pt=_lp(sh,el,t),r=_bll(t,.42,.024);const q1=_sh(pt,nx1,ny1,r),q2=_sh(pt,nx1,ny1,-r);if(b1){this._ln(b1,q1,'muscle',gs,.14);this._ln(b2,q2,'muscle',gs,.14)}if(i>0&&i<10&&i%3===0)this._ln(q1,q2,'muscle',gs,.06);b1=q1;b2=q2}
+    // Triceps
+    for(const[side,pk,w,op]of[[1,.50,.017,.10],[-1,.55,.013,.09]]){let tp=null;for(let i=0;i<=8;i++){const t=i/8,pt=_lp(sh,el,t),r=_bll(t,pk,w)*side;const q={x:pt.x+ny1*r*.60,y:pt.y-nx1*r*.60,z:pt.z||0,speed:pt.speed||0};if(tp)this._ln(tp,q,'tendon',gs,op);tp=q}}
+    // Avant-bras
+    for(const[side,pk,mw,cK,op]of[[1,.28,.016,'muscle',.12],[-1,.25,.012,'tendon',.10]]){let fp=null;for(let i=0;i<=9;i++){const t=i/9,pt=_lp(el,wr,t),w=_bll(t,pk,mw)*(1-t*.5),q=_sh(pt,nx2,ny2,w*side);if(fp)this._ln(fp,q,cK,gs,op);if(i>0&&i<9&&i%4===0)this._ln(q,_sh(pt,nx2,ny2,w*-side),'tendon',gs,.05);fp=q}}
+    // Cubitus
+    {let cp=null;for(let i=0;i<=6;i++){const pt=_lp(el,wr,i/6),q={x:pt.x+ny2*.009,y:pt.y-nx2*.009,z:pt.z||0,speed:pt.speed||0};if(cp)this._ln(cp,q,'bone',gs,.11);cp=q}}
+    // Articulations
+    this._ellipse(el,.027,.016,nx1,ny1,10,gs,.14,'joint')
+    this._ln(el,{x:el.x+ny1*.024,y:el.y-nx1*.024,z:el.z||0,speed:el.speed||0},'bone',gs,.12)
+    this._ellipse(wr,.019,.011,nx2,ny2,8,gs,.12,'joint')
+    for(let c=-2;c<=2;c++){const cp=_sh(wr,nx2,ny2,c*.009),ct={x:cp.x+ny2*.013,y:cp.y-nx2*.013,z:cp.z||0,speed:cp.speed||0};this._ln(cp,ct,'bone',gs,.08)}
+  }
+  _leg(hip,knee,ank,gs){
+    const dx1=knee.x-hip.x,dy1=knee.y-hip.y,dx2=ank.x-knee.x,dy2=ank.y-knee.y
+    const{nx:nx1,ny:ny1}=_p2(dx1,dy1),{nx:nx2,ny:ny2}=_p2(dx2,dy2)
+    const l2=Math.sqrt(dx2*dx2+dy2*dy2)||.001
+    this._ln(hip,knee,'bone',gs,.18);this._ln(knee,ank,'bone',gs,.18)
+    // Quadriceps 4 chefs
+    for(const[lat,pk,w,op]of[[0,.44,.034,.12],[.90,.40,.026,.11],[-.90,.38,.022,.11],[.25,.52,.019,.10]]){let qp=null;for(let i=0;i<=10;i++){const t=i/10,pt=_lp(hip,knee,t),r=_bll(t,pk,w),q={x:pt.x+nx1*r+ny1*lat*.010,y:pt.y+ny1*r-nx1*lat*.010,z:pt.z||0,speed:pt.speed||0};if(qp)this._ln(qp,q,'muscle',gs,op);if(i>0&&i<10&&i%3===0)this._ln(q,_sh(pt,nx1,ny1,-r),'muscle',gs,.05);qp=q}}
+    // Ischio-jambiers
+    for(const[side,pk,w]of[[1,.55,.020],[-1,.60,.016]]){let hp=null;for(let i=0;i<=8;i++){const t=i/8,pt=_lp(hip,knee,t),r=_bll(t,pk,w)*side,q={x:pt.x+ny1*r,y:pt.y-nx1*r,z:pt.z||0,speed:pt.speed||0};if(hp)this._ln(hp,q,'tendon',gs,.10);hp=q}}
+    // Bandelette
+    {let bp=null;for(let i=0;i<=8;i++){const q=_sh(_lp(hip,knee,i/8),nx1,ny1,.032);if(bp)this._ln(bp,q,'tendon',gs,.09);bp=q}}
+    // Mollet
+    for(const[side,pk,w,op]of[[1,.30,.029,.12],[-1,.34,.024,.11],[0,.50,.015,.09]]){let cp=null;for(let i=0;i<=9;i++){const t=i/9,pt=_lp(knee,ank,t),r=_bll(t,pk,w);const q=side===0?{x:pt.x+ny2*r*.55,y:pt.y-nx2*r*.55,z:pt.z||0,speed:pt.speed||0}:_sh(pt,nx2,ny2,r*side);if(cp)this._ln(cp,q,'muscle',gs,op);if(side===1&&i>0&&i<9&&i%3===0)this._ln(q,_sh(pt,nx2,ny2,-r),'muscle',gs,.05);cp=q}}
+    // Tibia
+    {let tp=null;for(let i=0;i<=7;i++){const pt=_lp(knee,ank,i/7),q={x:pt.x-dy2/l2*.013,y:pt.y+dx2/l2*.013,z:pt.z||0,speed:pt.speed||0};if(tp)this._ln(tp,q,'bone',gs,.15);tp=q}}
+    // Rotule
+    this._ellipse(knee,.031,.021,nx1,ny1,12,gs,.15,'joint')
+    this._ln(_sh(knee,nx1,ny1,.031),{x:ank.x+nx2*.021,y:ank.y+ny2*.013,z:ank.z||0,speed:ank.speed||0},'tendon',gs,.13)
+    // Cheville
+    this._ellipse(ank,.023,.014,nx2,ny2,9,gs,.13,'joint')
+    this._ln(ank,_sh(ank,nx2,ny2,-.021),'bone',gs,.12);this._ln(ank,_sh(ank,nx2,ny2,.021),'bone',gs,.12)
+    // Tendon d'Achille
+    {const aS={x:knee.x+ny2*.025,y:knee.y-nx2*.025,z:knee.z||0,speed:knee.speed||0},aE={x:ank.x+ny2*.021,y:ank.y-nx2*.021,z:ank.z||0,speed:ank.speed||0};let ap=null;for(let i=0;i<=6;i++){const q=_lp(aS,aE,i/6),bv=_bll(i/6,.48,.008),bq=_sh(q,nx2,ny2,bv);if(ap)this._ln(ap,bq,'tendon',gs,.11);ap=bq}}
+  }
+  _foot(ank,heel,toe,gs){
+    this._ln(ank,heel,'bone',gs,.15);this._ln(heel,toe,'bone',gs,.15)
+    const{nx,ny}=_p2(toe.x-heel.x,toe.y-heel.y),base=_lp(heel,toe,.40)
+    for(let m=0;m<5;m++){const lat=(m-2)*.028,tipX=heel.x+(toe.x-heel.x)*.92+nx*lat,tipY=heel.y+(toe.y-heel.y)*.92+ny*lat,mT={x:tipX,y:tipY,z:heel.z||0,speed:heel.speed||0};this._ln(base,mT,'tendon',gs,.10);this._ln(mT,{x:mT.x+(toe.x-heel.x)*.09,y:mT.y+(toe.y-heel.y)*.09,z:mT.z||0,speed:mT.speed||0},'bone',gs,.09)}
+    this._ln(ank,_sh(ank,nx,ny,-.020),'bone',gs,.11);this._ln(ank,_sh(ank,nx,ny,.020),'bone',gs,.11)
+  }
+  _hand(H,o,gs,snap){
+    for(const[a,b]of HAND_CONN){const la=H[o+a],lb=H[o+b];if(la&&lb)this._ln(la,lb,'hb',gs,.22+snap*.55)}
+    for(let idx=1;idx<=20;idx++){const lm=H[o+idx];if(!lm)continue;const r=.0080;for(let s=0;s<6;s++){const a1=(s/6)*Math.PI*2,a2=((s+1)/6)*Math.PI*2;this._ln({x:lm.x+Math.cos(a1)*r,y:lm.y+Math.sin(a1)*r*.58,z:lm.z||0,speed:lm.speed||0},{x:lm.x+Math.cos(a2)*r,y:lm.y+Math.sin(a2)*r*.58,z:lm.z||0,speed:lm.speed||0},'hb',gs,.12+snap*.28)}}
+    if(snap>.04){const w=H[o];if(w)for(let r=0;r<12;r++){const a=(r/12)*Math.PI*2,rad=.072+snap*.13;this._ln(w,{x:w.x+Math.cos(a)*rad,y:w.y+Math.sin(a)*rad,z:w.z||0,speed:1.0},'hb',1.0,snap*.66)}}
+  }
+  _ellipse(c,rx,ry,nx,ny,n,gs,op,cK){
+    const tx=ny,ty=-nx;let prev=null
+    for(let i=0;i<=n;i++){const a=(i/n)*Math.PI*2,pt={x:c.x+tx*Math.cos(a)*rx+nx*Math.sin(a)*ry,y:c.y+ty*Math.cos(a)*rx+ny*Math.sin(a)*ry,z:c.z||0,speed:c.speed||0};if(prev)this._ln(prev,pt,cK,gs,op);prev=pt}
+  }
+  _ln(la,lb,cK,gs,bOp){
+    if(this._idx>=SPOOL)return
+    const sl=this._pool[this._idx++],arr=sl.pos.array
+    arr[0]=la.x;arr[1]=la.y;arr[2]=la.z||0;arr[3]=lb.x;arr[4]=lb.y;arr[5]=lb.z||0
+    sl.pos.needsUpdate=true
+    const energy=Math.max(la.speed||0,lb.speed||0,gs)
+    const fl=.78+.22*Math.sin(this._t*2.2+(la.x+lb.x)*12.+(la.y+lb.y)*9.)
+    const[cr,cg,cb]=SCOL[cK]||SCOL.bone
+    sl.mat.color.setRGB(cr+energy*(1-cr)*.58,cg+energy*(1-cg)*.12,cb+energy*(1-cb)*.08)
+    sl.mat.opacity=Math.min((bOp+energy*bOp*1.4)*fl,.96)
+  }
+  dispose(){for(const{mat}of this._pool)mat.dispose()}
+}
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// ███ SNAP DETECTOR — Détection claquement de doigts
+// ════════════════════════════════════════════════════════════════════════════
+class SnapDetector {
+  constructor(){
+    this._st=[{phase:'open',timer:0,pos:null},{phase:'open',timer:0,pos:null}]
+    this._cool=[0,0]; this.onSnap=null
+  }
+  update(hands,nH){
+    if(!hands||nH===0)return
+    for(let h=0;h<Math.min(nH,2);h++){
+      const o=h*21; if(o+20>=hands.length)continue
+      if(this._cool[h]>0){this._cool[h]--;continue}
+      const th=hands[o+4],mi=hands[o+12],ix=hands[o+8]; if(!th||!mi||!ix)continue
+      const dM=Math.hypot(th.x-mi.x,th.y-mi.y),dI=Math.hypot(th.x-ix.x,th.y-ix.y)
+      const st=this._st[h]
+      if(st.phase==='open'){if(dM<.045||dI<.040){st.phase='closing';st.timer=0;st.pos={x:(th.x+mi.x)*.5,y:(th.y+mi.y)*.5}}}
+      else{st.timer++;if((dM>.11||dI>.09)&&st.timer<18){if(this.onSnap&&st.pos)this.onSnap(st.pos.x,st.pos.y,h);this._cool[h]=25;st.phase='open'}else if(st.timer>25){st.phase='open'}}
+    }
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ███ SNAP EFFECT — Explosion de particules sur claquement
+// ════════════════════════════════════════════════════════════════════════════
+class SnapEffect {
+  constructor(scene){
+    this._scene=scene; this.flashIntensity=0; this._pts=[]
+    const N=600; this._N=N
+    for(let i=0;i<N;i++)this._pts.push({x:0,y:0,z:0,vx:0,vy:0,life:0,mL:1,r:1,g:1,b:1,alive:false})
+    const geo=new THREE.BufferGeometry()
+    this._pA=new THREE.BufferAttribute(new Float32Array(N*3),3);this._pA.setUsage(THREE.DynamicDrawUsage)
+    this._cA=new THREE.BufferAttribute(new Float32Array(N*3),3);this._cA.setUsage(THREE.DynamicDrawUsage)
+    this._aA=new THREE.BufferAttribute(new Float32Array(N),1);this._aA.setUsage(THREE.DynamicDrawUsage)
+    geo.setAttribute('position',this._pA);geo.setAttribute('color',this._cA);geo.setAttribute('aAlpha',this._aA);geo.setDrawRange(0,0)
+    const mat=new THREE.ShaderMaterial({
+      uniforms:{},
+      vertexShader:`attribute float aAlpha;attribute vec3 color;varying float vA;varying vec3 vC;void main(){vA=aAlpha;vC=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=clamp(aAlpha*6.,.5,11.);}`,
+      fragmentShader:`precision highp float;varying float vA;varying vec3 vC;void main(){vec2 p=gl_PointCoord*2.-1.;float d=length(p);if(d>1.)discard;float g=pow(1.-d*2.,2.5);gl_FragColor=vec4(vC*g*vA,g*vA);}`,
+      transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,vertexColors:true
+    })
+    this._mesh=new THREE.Points(geo,mat);this._mesh.frustumCulled=false;scene.add(this._mesh)
+    this._geo=geo;this._mat=mat
+    // Ondes de choc (créées une fois, animées par scale)
+    this._rings=[]
+    for(let i=0;i<4;i++){
+      const rg=new THREE.RingGeometry(.85,1,64)
+      const rm=new THREE.MeshBasicMaterial({color:0x00ffee,transparent:true,opacity:0,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false})
+      const mesh=new THREE.Mesh(rg,rm);mesh.frustumCulled=false;mesh.scale.setScalar(.001);scene.add(mesh)
+      this._rings.push({mesh,mat:rm,geo:rg,active:false,t:0})
+    }
+  }
+  trigger(x,y){
+    let sp=0
+    for(let i=0;i<this._N&&sp<280;i++){
+      const pt=this._pts[i];if(pt.alive)continue
+      const a=Math.random()*Math.PI*2,s=.008+Math.random()*.026,layer=Math.random()
+      pt.x=x+(Math.random()-.5)*.016;pt.y=y+(Math.random()-.5)*.016;pt.z=(Math.random()-.5)*.022
+      pt.vx=Math.cos(a)*s;pt.vy=Math.sin(a)*s;pt.life=0;pt.mL=35+Math.floor(Math.random()*42);pt.alive=true
+      if(layer<.3){pt.r=1;pt.g=1;pt.b=1}else if(layer<.65){pt.r=0;pt.g=1;pt.b=.96}else{pt.r=0;pt.g=.85;pt.b=.62}
+      sp++
+    }
+    for(const ring of this._rings){if(!ring.active){ring.active=true;ring.t=0;ring.mesh.position.set(x,y,.1);ring.mesh.scale.setScalar(.001);ring.mat.opacity=.92;break}}
+    this.flashIntensity=1.0
+  }
+  update(t){
+    if(this.flashIntensity>0)this.flashIntensity=Math.max(0,this.flashIntensity-.058)
+    const p=this._pA.array,c=this._cA.array,a=this._aA.array;let live=0
+    for(let i=0;i<this._N;i++){
+      const pt=this._pts[i];if(!pt.alive)continue
+      pt.life++;if(pt.life>=pt.mL){pt.alive=false;continue}
+      pt.vy-=.00022;pt.vx*=.93;pt.vy*=.93;pt.x+=pt.vx;pt.y+=pt.vy
+      const lN=pt.life/pt.mL,alpha=(1-lN*lN)*(lN<.1?lN*10:1)
+      const i3=live*3;p[i3]=pt.x;p[i3+1]=pt.y;p[i3+2]=pt.z;c[i3]=pt.r;c[i3+1]=pt.g;c[i3+2]=pt.b;a[live]=alpha;live++
+    }
+    this._pA.needsUpdate=this._cA.needsUpdate=this._aA.needsUpdate=true
+    this._geo.setDrawRange(0,live)
+    for(const ring of this._rings){
+      if(!ring.active)continue;ring.t+=.050
+      if(ring.t>=1){ring.active=false;ring.mat.opacity=0;ring.mesh.scale.setScalar(.001);continue}
+      ring.mesh.scale.setScalar(ring.t*.26);ring.mat.opacity=Math.max(0,1-ring.t)*.88
+      ring.mat.color.setRGB((1-ring.t)*.28,.92,.92)
+    }
+  }
+  dispose(){
+    this._scene.remove(this._mesh);this._geo.dispose();this._mat.dispose()
+    for(const r of this._rings){this._scene.remove(r.mesh);r.geo.dispose();r.mat.dispose()}
+  }
+}
+
+</script>
+
+</body>
+</html>
